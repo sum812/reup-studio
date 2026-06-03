@@ -322,6 +322,7 @@ class DownloadWorker(QThread):
         if ff:
             opts["ffmpeg_location"] = ff
 
+        self.log.emit(f"  ⬇ [{index:02d}] Đang tải: {title}")
         t = time.time()
         try:
             with YoutubeDL(opts) as ydl:
