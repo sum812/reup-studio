@@ -10,8 +10,7 @@ import subprocess
 import procutil
 
 WAVE = "wave"  # tên hiệu ứng sóng nhạc (xử lý bằng ffmpeg, không phải overlay hạt)
-WAVE_W, WAVE_H, WAVE_MARGIN = 460, 130, 40
-WAVE_COLOR = "0x66E0FF"
+WAVE_W, WAVE_H, WAVE_MARGIN = 660, 200, 46
 
 
 def _ffmpeg(ffmpeg_dir, name="ffmpeg"):
@@ -89,10 +88,13 @@ def make_video(image_path, audio_path, out_path, ffmpeg_dir=None,
         fc.append(f"[{cur}][{ov_idx}:v]overlay=shortest=0[v1]")
         cur = "v1"
     if wave:
+        # Thanh bar EQ to kiểu Avee player: render ÍT bar (54) rồi phóng to kiểu
+        # khối (neighbor) -> thanh dày, dễ thấy; trắng, bán trong suốt.
         fc.append(
-            f"[{a_idx}:a]showwaves=s={WAVE_W}x{WAVE_H}:mode=cline:"
-            f"colors={WAVE_COLOR}:rate=15,format=rgba,"
-            f"colorchannelmixer=aa=0.85[wv]")
+            f"[{a_idx}:a]showfreqs=s=54x{WAVE_H}:mode=bar:ascale=cbrt:"
+            f"fscale=log:win_size=1024:colors=white,"
+            f"scale={WAVE_W}:{WAVE_H}:flags=neighbor,"
+            f"format=rgba,colorchannelmixer=aa=0.92[wv]")
         fc.append(
             f"[{cur}][wv]overlay=W-w-{WAVE_MARGIN}:H-h-{WAVE_MARGIN}:"
             f"shortest=0[v2]")

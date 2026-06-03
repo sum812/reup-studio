@@ -67,39 +67,39 @@ def _make_specs(names, W, H, rnd):
     specs = []
     for name in names:
         if name == "bokeh":
-            for _ in range(22):
+            for _ in range(44):
                 specs.append(dict(kind="bokeh", x=rnd.randint(0, W),
-                                  y=rnd.randint(0, H), r=rnd.randint(16, 52),
+                                  y=rnd.randint(0, H), r=rnd.randint(22, 64),
                                   cyc=rnd.randint(1, 3), ph=rnd.random()))
         elif name == "sparkle":
-            for _ in range(44):
+            for _ in range(90):
                 specs.append(dict(kind="sparkle", x=rnd.randint(0, W),
-                                  y=rnd.randint(0, H), sz=rnd.randint(10, 28),
+                                  y=rnd.randint(0, H), sz=rnd.randint(16, 40),
                                   cyc=rnd.randint(1, 3), ph=rnd.random(),
                                   spin=rnd.choice([-1, 1])))
         elif name == "rain":
-            for _ in range(110):
+            for _ in range(220):
                 specs.append(dict(kind="rain", x=rnd.randint(0, W),
-                                  y0=rnd.uniform(0, H), ln=rnd.randint(14, 30),
+                                  y0=rnd.uniform(0, H), ln=rnd.randint(18, 38),
                                   passes=rnd.randint(3, 5), slope=rnd.randint(2, 6)))
         elif name == "notes":
-            for _ in range(28):
+            for _ in range(60):
                 specs.append(dict(kind="notes", x=rnd.randint(0, W),
-                                  y0=rnd.uniform(0, H), sz=rnd.randint(20, 40),
+                                  y0=rnd.uniform(0, H), sz=rnd.randint(28, 52),
                                   ch=rnd.choice(["♪", "♫", "♩"]),
-                                  col=(255, 255, 255, 210),
+                                  col=(255, 255, 255, 225),
                                   passes=rnd.randint(1, 2), drift=rnd.randint(20, 60),
                                   dcyc=rnd.randint(1, 2), ph=rnd.random()))
         else:  # snow / leaves
-            cnt = 80 if name == "snow" else 46
+            cnt = 170 if name == "snow" else 95
             for _ in range(cnt):
                 if name == "snow":
-                    sz = rnd.randint(3, 8)
-                    col = (255, 255, 255, rnd.randint(150, 240))
+                    sz = rnd.randint(4, 12)
+                    col = (255, 255, 255, rnd.randint(170, 250))
                 else:
-                    sz = rnd.randint(14, 26)
+                    sz = rnd.randint(20, 38)
                     col = (rnd.randint(205, 245), rnd.randint(110, 165),
-                           rnd.randint(30, 70), 220)
+                           rnd.randint(30, 70), 230)
                 specs.append(dict(kind=name, x=rnd.randint(0, W),
                                   y0=rnd.uniform(0, H), sz=sz, col=col,
                                   passes=rnd.randint(1, 3), drift=rnd.randint(15, 55),
