@@ -1,0 +1,8 @@
+yt-dlp>=2024.4.9
+PySide6>=6.6.0
+# Hiệu ứng hạt rơi (overlay) vẽ bằng Pillow.
+pillow>=10.0
+numpy>=1.24
+# Linux: để yt-dlp đọc cookie Chrome/Chromium/Brave (cookie mã hoá bằng keyring).
+# Windows dùng DPAPI nên không cần.
+secretstorage>=3.3 ; sys_platform == "linux"

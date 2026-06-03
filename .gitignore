@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# Output & build artifacts
+downloads/
+build/
+dist/
+*.spec
+*.exe
+ffmpeg.zip
+ffmpeg_extract/
+
+# IDE
+.vscode/
+.idea/
+.claude/
