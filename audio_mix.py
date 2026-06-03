@@ -54,7 +54,11 @@ def insert_songs(main_audio, main_duration, music_dir, n_songs, out_path,
         log("  ⚠ Không rõ độ dài audio — bỏ qua chèn nhạc.")
         return main_audio
 
-    pcts = parse_percents(percents)
+    # percents có thể là list số (vd [55.3]) hoặc chuỗi (vd "30,75").
+    if isinstance(percents, (list, tuple)):
+        pcts = sorted({float(p) for p in percents if 0 < float(p) < 100})
+    else:
+        pcts = parse_percents(percents)
     if not pcts:
         pcts = [75.0]
     cuts = sorted({round(p / 100.0 * main_duration, 2) for p in pcts})
@@ -65,9 +69,9 @@ def insert_songs(main_audio, main_duration, music_dir, n_songs, out_path,
     for i, song in enumerate(pick):
         buckets[i % len(cuts)].append(song)
 
-    log("  🎵 Chèn nhạc tại: " + ", ".join(
-        f"{c:.0f}s (~{c/main_duration*100:.0f}%)" for c in cuts)
-        + " | " + ", ".join(os.path.basename(p) for p in pick))
+    where = ", ".join(f"~{c/main_duration*100:.0f}% ({c:.0f}s)" for c in cuts)
+    names = ", ".join(os.path.basename(p) for p in pick)
+    log(f"  🎵 Chèn {len(pick)} bài NỐI ĐUÔI NHAU từ mốc {where}: {names}")
 
     fmt = "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo"
     inputs = ["-i", main_audio]
