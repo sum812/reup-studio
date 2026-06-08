@@ -41,7 +41,7 @@ def _ffmpeg(ffmpeg_dir, name="ffmpeg"):
 
 
 def insert_songs(main_audio, main_duration, music_dir, n_songs, out_path,
-                 percents=None, ffmpeg_dir=None, log=print):
+                 percents=None, ffmpeg_dir=None, log=print, reg=None):
     """Chèn `n_songs` bài ngẫu nhiên vào audio chính tại các mốc `percents`.
 
     - Nếu nhiều mốc: các bài được rải đều (round-robin) vào từng mốc.
@@ -116,10 +116,15 @@ def insert_songs(main_audio, main_duration, music_dir, n_songs, out_path,
            "-filter_complex", ";".join(fc), "-map", "[out]",
            "-c:a", "libmp3lame", "-b:a", "192k", out_path]
     try:
-        subprocess.run(cmd, check=True, capture_output=True,
-                       **procutil.spawn_kwargs())
+        if reg is not None:
+            reg.run(cmd, check=True, capture_output=True, **procutil.spawn_kwargs())
+        else:
+            subprocess.run(cmd, check=True, capture_output=True,
+                           **procutil.spawn_kwargs())
         return out_path
     except subprocess.CalledProcessError as ex:
+        if reg is not None and reg.cancelled:
+            return main_audio
         err = (ex.stderr or b"").decode("utf-8", "ignore")[-400:]
         log(f"  ⚠ Lỗi chèn nhạc (giữ audio gốc): {err}")
         return main_audio

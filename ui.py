@@ -1,12 +1,13 @@
 """Giao diện PySide6 cho ReupStudio (2 tab: Tải MP3+thumbnail / Dựng video)."""
 import os
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -61,6 +63,39 @@ def _log_view():
 def _append(view, text):
     view.appendPlainText(text)
     view.verticalScrollBar().setValue(view.verticalScrollBar().maximum())
+
+
+class ShutdownDialog(QDialog):
+    """Đếm ngược trước khi tắt máy; người dùng có thể HỦY để giữ máy bật."""
+
+    def __init__(self, parent, seconds=60):
+        super().__init__(parent)
+        self.setWindowTitle("Tự tắt máy")
+        self.setModal(True)
+        self.remaining = int(seconds)
+        lay = QVBoxLayout(self)
+        self.lbl = QLabel()
+        self.lbl.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self.lbl)
+        btn = QPushButton("Hủy tắt máy (giữ máy bật)")
+        btn.setMinimumHeight(36)
+        btn.clicked.connect(self.reject)
+        lay.addWidget(btn)
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start(1000)
+        self._refresh()
+
+    def _refresh(self):
+        self.lbl.setText(f"✅ Đã xong. Máy sẽ TẮT sau {self.remaining}s.")
+
+    def _tick(self):
+        self.remaining -= 1
+        if self.remaining <= 0:
+            self._timer.stop()
+            self.accept()
+        else:
+            self._refresh()
 
 
 class MainWindow(QMainWindow):
@@ -160,6 +195,9 @@ class MainWindow(QMainWindow):
         self.dl_cancel.clicked.connect(lambda: self._cancel(self.dl_worker, self.dl_cancel))
         br.addWidget(self.dl_cancel, 1)
         root.addLayout(br)
+
+        self.dl_shutdown = QCheckBox("Tự tắt máy khi tải xong (chỉ khi thành công)")
+        root.addWidget(self.dl_shutdown)
 
         self.dl_progress = QProgressBar()
         self.dl_progress.setFormat("%v / %m video")
@@ -266,6 +304,8 @@ class MainWindow(QMainWindow):
     def on_dl_finished(self, ok, msg):
         _append(self.dl_log, ("\n✅ " if ok else "\n❌ ") + msg)
         self._set_dl_running(False)
+        if ok and self.dl_shutdown.isChecked():
+            self._auto_shutdown()
 
     def _set_dl_running(self, running):
         for x in (self.download_btn, self.url_input, self.sort_combo, self.cookie_combo,
@@ -366,6 +406,9 @@ class MainWindow(QMainWindow):
         br.addWidget(self.build_cancel, 1)
         root.addLayout(br)
 
+        self.build_shutdown = QCheckBox("Tự tắt máy khi dựng xong (chỉ khi thành công)")
+        root.addWidget(self.build_shutdown)
+
         self.build_progress = QProgressBar()
         self.build_progress.setFormat("%v / %m video")
         root.addWidget(self.build_progress)
@@ -437,7 +480,8 @@ class MainWindow(QMainWindow):
             self.in_dir, self.out_dir, effects=effects,
             music_dir=self.music_dir, n_songs=n_songs,
             pct_from=pct[0], pct_to=pct[1],
-            workers=WORKER_OPTIONS[self.build_workers.currentIndex()][1])
+            workers=WORKER_OPTIONS[self.build_workers.currentIndex()][1],
+            encoder="nvenc")
         self.build_worker.log.connect(lambda m: _append(self.build_log, m))
         self.build_worker.progress.connect(
             lambda c, t: (self.build_progress.setMaximum(max(t, 1)), self.build_progress.setValue(c)))
@@ -447,6 +491,8 @@ class MainWindow(QMainWindow):
     def on_build_finished(self, ok, msg):
         _append(self.build_log, ("\n✅ " if ok else "\n❌ ") + msg)
         self._set_build_running(False)
+        if ok and self.build_shutdown.isChecked():
+            self._auto_shutdown()
 
     def _set_build_running(self, running):
         for x in (self.build_btn, self.check_btn, self.song_combo, self.pct_from,
@@ -459,3 +505,11 @@ class MainWindow(QMainWindow):
         if worker and worker.isRunning():
             worker.cancel()
             btn.setEnabled(False)
+
+    def _auto_shutdown(self):
+        if ShutdownDialog(self, 60).exec() == QDialog.Accepted:
+            import shutdown_util
+            err = shutdown_util.poweroff()
+            if err:
+                QMessageBox.warning(self, "Lỗi tắt máy",
+                                    f"Không tắt được máy:\n{err}")

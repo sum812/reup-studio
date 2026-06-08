@@ -59,11 +59,15 @@ def pair_files(folder):
     return pairs, problems
 
 
-def _ff_duration(path, ffmpeg_dir):
+def _ff_duration(path, ffmpeg_dir, reg=None):
     """Lấy độ dài audio (giây) bằng ffmpeg (khỏi cần ffprobe)."""
     ff = os.path.join(ffmpeg_dir, "ffmpeg") if ffmpeg_dir else "ffmpeg"
-    res = subprocess.run([ff, "-i", path], capture_output=True, text=True,
-                         **procutil.spawn_kwargs())
+    cmd = [ff, "-i", path]
+    if reg is not None:
+        res = reg.run(cmd, capture_output=True, text=True, **procutil.spawn_kwargs())
+    else:
+        res = subprocess.run(cmd, capture_output=True, text=True,
+                             **procutil.spawn_kwargs())
     m = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.?\d*)", res.stderr or "")
     if not m:
         return 0.0
@@ -77,7 +81,7 @@ class VideoBuildWorker(QThread):
     finished_signal = Signal(bool, str)
 
     def __init__(self, in_dir, out_dir, effects=None, music_dir="", n_songs=0,
-                 pct_from=50, pct_to=60, workers=2):
+                 pct_from=50, pct_to=60, workers=2, encoder="nvenc"):
         super().__init__()
         self.in_dir = in_dir
         self.out_dir = out_dir
@@ -87,13 +91,17 @@ class VideoBuildWorker(QThread):
         self.pct_from = float(pct_from)
         self.pct_to = float(pct_to)
         self.workers = max(1, int(workers))
+        self.encoder = encoder
+        self.reg = procutil.ProcReg()
         self._cancel = False
         self._lock = threading.Lock()
         self._done = 0
         self._ok = 0
+        self._overlay = None
 
     def cancel(self):
         self._cancel = True
+        self.reg.cancel()  # kill ffmpeg đang chạy -> hủy gần như tức thì
 
     def run(self):
         try:
@@ -118,19 +126,33 @@ class VideoBuildWorker(QThread):
             os.makedirs(self.out_dir, exist_ok=True)
             total = len(pairs)
             fx = self.effects or ["(không)"]
+            enc = "NVENC/GPU" if self.encoder == "nvenc" else "libx264/CPU"
             self.log.emit(f"==> Dựng {total} video vào: {self.out_dir}")
-            self.log.emit(f"    Hiệu ứng: {', '.join(fx)} | Đa luồng: {self.workers}")
+            self.log.emit(f"    Hiệu ứng: {', '.join(fx)} | Đa luồng: {self.workers}"
+                          f" | Mã hoá: {enc}")
             if self.music_dir and self.n_songs > 0:
                 self.log.emit(f"    Chèn {self.n_songs} bài vào "
                               f"{self.pct_from:.0f}-{self.pct_to:.0f}% video.")
             self.progress.emit(0, total)
 
+            # Overlay hạt giống hệt nhau cho mọi video (seed cố định) -> dựng
+            # MỘT lần rồi dùng chung, khỏi tạo lại 75 lần (rất tốn).
+            self._prepare_overlay()
+            if self._cancel:
+                self.finished_signal.emit(False, "Đã hủy.")
+                return
+
             t0 = time.time()
-            with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            pool = ThreadPoolExecutor(max_workers=self.workers)
+            try:
                 futs = [pool.submit(self._build_one, p, total) for p in pairs]
                 for _ in as_completed(futs):
                     if self._cancel:
                         break
+            finally:
+                # wait=False + cancel_futures: bỏ hàng đợi, không chờ job đang chạy
+                # (ffmpeg của chúng đã bị kill trong cancel()).
+                pool.shutdown(wait=False, cancel_futures=True)
 
             elapsed = time.time() - t0
             mm, ss = divmod(int(elapsed), 60)
@@ -144,6 +166,23 @@ class VideoBuildWorker(QThread):
             self.finished_signal.emit(False, f"Lỗi: {ex}")
         finally:
             shutil.rmtree(os.path.join(self.out_dir, ".tmp"), ignore_errors=True)
+
+    def _prepare_overlay(self):
+        """Dựng clip overlay hạt MỘT lần (dùng chung cho tất cả video)."""
+        import effects as fx
+        particle = [e for e in self.effects if e in fx.PARTICLE]
+        if not particle:
+            return
+        ff = get_ffmpeg_location()
+        path = os.path.join(self.out_dir, ".tmp", "_overlay.mov")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        try:
+            self._overlay = fx.make_overlay_clip(
+                particle, path, ffmpeg_dir=ff, size=(1280, 720),
+                fps=15, dur=4, log=self.log.emit)
+        except Exception as ex:  # noqa: BLE001
+            self.log.emit(f"  ⚠ Lỗi tạo overlay dùng chung ({ex}).")
+            self._overlay = None
 
     def _tick(self, ok, total):
         with self._lock:
@@ -165,7 +204,7 @@ class VideoBuildWorker(QThread):
         if self.music_dir and self.n_songs > 0:
             try:
                 import audio_mix
-                dur = _ff_duration(audio, ff)
+                dur = _ff_duration(audio, ff, self.reg)
                 if dur > 0:
                     pct = random.uniform(min(self.pct_from, self.pct_to),
                                          max(self.pct_from, self.pct_to))
@@ -173,7 +212,7 @@ class VideoBuildWorker(QThread):
                     os.makedirs(os.path.dirname(combined), exist_ok=True)
                     video_audio = audio_mix.insert_songs(
                         audio, dur, self.music_dir, self.n_songs, combined,
-                        percents=[pct], ffmpeg_dir=ff, log=emit)
+                        percents=[pct], ffmpeg_dir=ff, log=emit, reg=self.reg)
                 else:
                     emit(f"  ⚠ [{stem}] Không đọc được độ dài audio — bỏ chèn nhạc.")
             except ImportError:
@@ -184,7 +223,9 @@ class VideoBuildWorker(QThread):
             import make_video as mv
             out = os.path.join(self.out_dir, stem + ".mp4")
             r = mv.make_video(image, video_audio, out, ffmpeg_dir=ff,
-                              effects=self.effects, log=emit)
+                              effects=self.effects, log=emit,
+                              overlay_path=self._overlay, encoder=self.encoder,
+                              reg=self.reg)
             ok = bool(r)
         except Exception as ex:  # noqa: BLE001
             emit(f"  ❌ [{stem}] Lỗi dựng video: {ex}")

@@ -238,12 +238,31 @@ class DownloadWorker(QThread):
         self.cookies_browser = cookies_browser
         self.workers = max(1, int(workers))
         self._cancel = False
+        self._slow_warned = False
         self._lock = threading.Lock()
         self._done = 0
         self._ok = 0
 
     def cancel(self):
         self._cancel = True
+
+    def _abort_hook(self, d):
+        """yt-dlp gọi liên tục khi tải; bấm Hủy -> ném lỗi để ngắt ngay.
+
+        Tiện thể cảnh báo khi YouTube bóp tốc độ (để thấy rõ bottleneck).
+        """
+        if self._cancel:
+            try:
+                from yt_dlp.utils import DownloadCancelled
+                raise DownloadCancelled("Đã hủy.")
+            except ImportError:
+                raise KeyboardInterrupt("Đã hủy.")
+        if d.get("status") == "downloading":
+            spd = d.get("speed") or 0
+            if 0 < spd < 80 * 1024 and not self._slow_warned:
+                self._slow_warned = True
+                self.log.emit("  🐢 YouTube đang bóp tốc độ (<80KB/s) — đây là lý "
+                              "do tải lâu. Đang tự lấy URL mới để né.")
 
     def run(self):
         if YoutubeDL is None:
@@ -264,12 +283,16 @@ class DownloadWorker(QThread):
             self.progress.emit(0, total)
 
             t0 = time.time()
-            with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            pool = ThreadPoolExecutor(max_workers=self.workers)
+            try:
                 futs = [pool.submit(self._download_one, e, i)
                         for i, e in enumerate(self.entries, 1)]
                 for _ in as_completed(futs):
                     if self._cancel:
                         break
+            finally:
+                # Bỏ hàng đợi ngay; tải đang chạy bị progress_hook ngắt giữa chừng.
+                pool.shutdown(wait=False, cancel_futures=True)
 
             elapsed = time.time() - t0
             mm, ss = divmod(int(elapsed), 60)
@@ -316,6 +339,12 @@ class DownloadWorker(QThread):
             "quiet": True, "no_warnings": True, "ignoreerrors": False,
             "match_filter": _skip_live_filter,
             "remote_components": YT_REMOTE_COMPONENTS,
+            "progress_hooks": [self._abort_hook],
+            # --- Chống YouTube bóp tốc độ (n-throttling) khi tải nhiều ---
+            # Tốc độ tụt dưới 100KB/s -> bỏ URL bị bóp, lấy URL mới rồi tải tiếp.
+            "throttledratelimit": 100 * 1024,
+            "retries": 10, "fragment_retries": 10, "extractor_retries": 3,
+            "file_access_retries": 5,
             **cookie_opts(self.cookies_browser),
         }
         ff = get_ffmpeg_location()

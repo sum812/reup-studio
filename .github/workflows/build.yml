@@ -55,6 +55,7 @@ jobs:
             --hidden-import video_builder `
             --hidden-import downloader `
             --hidden-import procutil `
+            --hidden-import shutdown_util `
             --collect-all PIL `
             main.py
 
